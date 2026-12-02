@@ -1141,6 +1141,72 @@ table .col-action {
   border-color: var(--blue);
 }
 
+/* 로드뷰 방향 배지 (로드뷰 화면 좌측 상단) */
+.roadview-heading {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 10;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .6);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.roadview-heading small {
+  font-weight: 500;
+  opacity: .8;
+}
+
+.rv-heading-arrow {
+  display: inline-block;
+  color: #FF5A4E;
+  font-size: 10px;
+  transition: transform .15s linear;
+}
+
+/* 지도 위 로드뷰 위치·방향 마커 */
+.rv-map-marker {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  pointer-events: none;
+}
+
+.rv-map-marker-cone {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  /* 정북(위쪽) 기준 ±35° 부채꼴 시야 */
+  background: conic-gradient(
+    from -35deg,
+    rgba(47, 111, 237, .45) 0deg 70deg,
+    transparent 70deg 360deg
+  );
+  -webkit-mask: radial-gradient(circle, #000 0 60%, transparent 70%);
+          mask: radial-gradient(circle, #000 0 60%, transparent 70%);
+  transition: transform .15s linear;
+}
+
+.rv-map-marker-dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 50%;
+  background: var(--blue, #2F6FED);
+  border: 3px solid #fff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, .35);
+}
+
 #map-placeholder {
   position: absolute;
   inset: 0;

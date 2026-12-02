@@ -556,15 +556,97 @@ function initRoadview() {
       if (panoId) {
         document.getElementById('roadview-wrapper').style.display = 'block';
         S.roadview.setPanoId(panoId, position);
-        setTimeout(() => S.mapInst.relayout(), 100);
+        setTimeout(() => {
+          S.mapInst.relayout();
+          updateRoadviewMarker({ recenter: true });
+        }, 100);
       } else {
         toast('이 위치에서는 로드뷰를 사용할 수 없습니다');
       }
     });
   });
 
+  // 로드뷰 위치/방향 → 지도 마커 동기화
+  // (상단 화살표로 이동하면 position_changed, 시점 회전 시 viewpoint_changed 발생)
+  kakao.maps.event.addListener(S.roadview, 'init', () => {
+    updateRoadviewMarker({ recenter: true });
+  });
+  kakao.maps.event.addListener(S.roadview, 'position_changed', () => {
+    updateRoadviewMarker({ recenter: true });
+  });
+  kakao.maps.event.addListener(S.roadview, 'viewpoint_changed', () => {
+    updateRoadviewMarker({ recenter: false });
+  });
+
   // 초기 숨김
   document.getElementById('roadview-wrapper').style.display = 'none';
+}
+
+// ─── 로드뷰 위치·방향 마커 ───
+function panToCompassLabel(pan) {
+  const dirs = ['북', '북동', '동', '남동', '남', '남서', '서', '북서'];
+  const deg = ((pan % 360) + 360) % 360;
+  return { label: dirs[Math.round(deg / 45) % 8], deg: Math.round(deg) % 360 };
+}
+
+function ensureRoadviewMarker() {
+  if (S.roadviewMarker && S.roadviewMarkerMap === S.mapInst) return S.roadviewMarker;
+  if (S.roadviewMarker) S.roadviewMarker.setMap(null);
+
+  const el = document.createElement('div');
+  el.className = 'rv-map-marker';
+  el.innerHTML = `
+    <div class="rv-map-marker-cone"></div>
+    <div class="rv-map-marker-dot"></div>`;
+
+  S.roadviewMarkerEl = el;
+  S.roadviewMarker = new kakao.maps.CustomOverlay({
+    content: el,
+    xAnchor: 0.5,
+    yAnchor: 0.5,
+    zIndex: 10,
+    clickable: false,
+  });
+  S.roadviewMarkerMap = S.mapInst;
+  return S.roadviewMarker;
+}
+
+function updateRoadviewMarker({ recenter = false } = {}) {
+  if (!S.mapInst || !S.roadview) return;
+  const wrapper = document.getElementById('roadview-wrapper');
+  if (!wrapper || wrapper.style.display === 'none') return;
+
+  const pos = S.roadview.getPosition();
+  if (!pos) return;
+  const vp = S.roadview.getViewpoint();
+  const pan = vp ? vp.pan : 0;
+
+  const marker = ensureRoadviewMarker();
+  marker.setPosition(pos);
+  if (!marker.getMap()) marker.setMap(S.mapInst);
+  // pan: 정북 기준 시계방향 각도(°) → CSS rotate와 동일한 기준
+  const cone = S.roadviewMarkerEl.querySelector('.rv-map-marker-cone');
+  if (cone) cone.style.transform = `rotate(${pan}deg)`;
+
+  // 로드뷰 화면의 방향 배지 갱신
+  const badge = document.getElementById('roadview-heading');
+  if (badge) {
+    const { label, deg } = panToCompassLabel(pan);
+    badge.innerHTML = `<span class="rv-heading-arrow" style="transform:rotate(${pan}deg)">▲</span> ${label} <small>${deg}°</small>`;
+    badge.style.display = 'flex';
+  }
+
+  // 이동한 위치가 지도 화면 밖이면 따라가기
+  if (recenter) {
+    const bounds = S.mapInst.getBounds();
+    if (!bounds || !bounds.contain(pos)) S.mapInst.panTo(pos);
+  }
+}
+
+function hideRoadviewMarker() {
+  if (S.roadviewMarker) S.roadviewMarker.setMap(null);
+  const badge = document.getElementById('roadview-heading');
+  if (badge) badge.style.display = 'none';
 }
 
 function toggleRoadview() {
@@ -583,6 +665,7 @@ function toggleRoadview() {
     btn.classList.remove('active');
     if (S.roadviewOverlay) S.roadviewOverlay.setMap(null);
     document.getElementById('roadview-wrapper').style.display = 'none';
+    hideRoadviewMarker();
     setTimeout(() => S.mapInst.relayout(), 100);
   }
 }
@@ -593,6 +676,7 @@ function closeRoadview() {
   const btn = document.getElementById('roadview-toggle');
   if (btn) btn.classList.remove('active');
   if (S.roadviewOverlay) S.roadviewOverlay.setMap(null);
+  hideRoadviewMarker();
   if (S.mapInst) setTimeout(() => S.mapInst.relayout(), 100);
 }
 
