@@ -27,7 +27,6 @@ const S = {
   savedRoutes: [], // 저장된 경로 (최대 3건)
   ocrCandidates: [],
   pendingWpIdx: null,    // 주소 검색 대상 waypoint index
-  pendingPostcodeData: null, // 중복 주소 확인 대기 데이터
   kakaoLoaded: false,
   weatherRequestId: 0
 };
@@ -569,7 +568,7 @@ function initRoadview() {
   // 로드뷰 위치/방향 → 지도 마커 동기화
   // (상단 화살표로 이동하면 position_changed, 시점 회전 시 viewpoint_changed 발생)
   kakao.maps.event.addListener(S.roadview, 'init', () => {
-    updateRoadviewMarker({ recenter: true });
+    updateRoadviewMarker({ recenter: false });
   });
   kakao.maps.event.addListener(S.roadview, 'position_changed', () => {
     updateRoadviewMarker({ recenter: true });
@@ -618,8 +617,11 @@ function updateRoadviewMarker({ recenter = false } = {}) {
 
   const pos = S.roadview.getPosition();
   if (!pos) return;
+  const lat = pos.getLat(), lng = pos.getLng();
+  // 초기화 직후 (0,0) 등 비정상 좌표가 올 수 있음 → 국내 범위만 허용
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 32 || lat > 40 || lng < 123 || lng > 133) return;
   const vp = S.roadview.getViewpoint();
-  const pan = vp ? vp.pan : 0;
+  const pan = vp && Number.isFinite(vp.pan) ? vp.pan : 0;
 
   const marker = ensureRoadviewMarker();
   marker.setPosition(pos);
@@ -636,10 +638,10 @@ function updateRoadviewMarker({ recenter = false } = {}) {
     badge.style.display = 'flex';
   }
 
-  // 이동한 위치가 지도 화면 밖이면 따라가기
+  // 이동한 위치가 지도 화면 밖이면 따라가기 (애니메이션 없이 – relayout 중 타일 깨짐 방지)
   if (recenter) {
     const bounds = S.mapInst.getBounds();
-    if (!bounds || !bounds.contain(pos)) S.mapInst.panTo(pos);
+    if (!bounds || !bounds.contain(pos)) S.mapInst.setCenter(pos);
   }
 }
 
@@ -1974,82 +1976,21 @@ async function openAddressSearch(wpIdx) {
   const wrap = document.getElementById('postcode-wrap');
   wrap.innerHTML = '';
   openModal('modal-postcode');
-  // 설정의 기본 지역 필터 적용
-  const region = S.settings.defaultRegion || '';
   new daum.Postcode({
     width: '100%', height: '100%',
-    // 지역윤 hint: Daum Postcode 자체는 지역필터 미지원, 선택 후 중복체크로 대응
     oncomplete(data) {
       closeModal('modal-postcode');
-      handlePostcodeResult(data, region);
+      handlePostcodeResult(data);
     }
   }).embed(wrap);
 }
 
-function handlePostcodeResult(data, globalRegion) {
-  const address = data.roadAddress || data.jibunAddress;
-
-  // Check for duplicate addresses across regions using Kakao Geocoder
-  if (!window.kakao?.maps?.services) {
-    geocodeAndSet(S.pendingWpIdx, address, data);
-    return;
-  }
-
-  const geocoder = new kakao.maps.services.Geocoder();
-  // 도로명에서 시/도, 시/군/구를 제거하여 도로명+건물번호만 추출
-  // 동일 도로명이 여러 지역에 존재하는 경우를 찾기 위함
-  let shortQuery;
-  if (data.roadAddress && data.sido && data.sigungu) {
-    shortQuery = data.roadAddress.replace(data.sido, '').replace(data.sigungu, '').trim();
-  } else {
-    const parts = (data.jibunAddress || '').split(' ');
-    shortQuery = parts.length >= 3 ? parts.slice(2).join(' ') : (data.jibunAddress || data.roadAddress);
-  }
-
-  geocoder.addressSearch(shortQuery, (result, status) => {
-    if (status !== kakao.maps.services.Status.OK || result.length <= 1) {
-      geocodeAndSet(S.pendingWpIdx, address, data, result?.[0]);
-      return;
-    }
-
-    // 기본 지역 필터가 설정되어 있으면, 해당 지역 결과를 우선 선택
-    if (globalRegion) {
-      const regionMatch = result.find(r =>
-        r.address.region_1depth_name.startsWith(globalRegion)
-      );
-      if (regionMatch) {
-        setWpFromGeoResult(S.pendingWpIdx, regionMatch);
-        return;
-      }
-      // 매칭 실패 시 아래 기존 로직(모달 표시)으로 폴백
-    }
-
-    // Check distinct regions
-    const regionSet = new Set(result.map(r => r.address.region_1depth_name + ' ' + r.address.region_2depth_name));
-    if (regionSet.size <= 1) {
-      geocodeAndSet(S.pendingWpIdx, address, data, result[0]);
-    } else {
-      S.pendingPostcodeData = { data, result };
-      showAmbigModal(result);
-    }
-  });
-}
-
-function showAmbigModal(results) {
-  const list = document.getElementById('ambig-list');
-  list.innerHTML = '';
-  results.forEach(r => {
-    const li = document.createElement('li');
-    li.className = 'ambig-item';
-    const addr = r.road_address ? r.road_address.address_name : r.address.address_name;
-    li.innerHTML = `<div class="ambig-region">${r.address.region_1depth_name} ${r.address.region_2depth_name}</div>${addr}`;
-    li.addEventListener('click', () => {
-      closeModal('modal-ambig');
-      setWpFromGeoResult(S.pendingWpIdx, r);
-    });
-    list.appendChild(li);
-  });
-  openModal('modal-ambig');
+function handlePostcodeResult(data) {
+  // 팝업(Daum 우편번호)에서 사용자가 직접 고른 주소는 시/도·시/군/구까지 확정된 값이므로
+  // 전체 주소로 바로 좌표를 구한다. (예전에는 도로명만 떼어 재검색한 뒤 기본 지역 필터로
+  //  다른 지역의 동명 주소로 바꿔치기되는 문제가 있었음)
+  const address = data.jibunAddress || data.autoJibunAddress || data.roadAddress;
+  geocodeAndSet(S.pendingWpIdx, address, data);
 }
 
 function geocodeAndSet(idx, address, postcodeData, geoResult) {
@@ -2146,6 +2087,8 @@ async function calcRoute() {
     S.totalDist = segments.reduce((s, seg) => s + seg.distance, 0);
     renderResults();
     renderMapRoute(allPoints, routeCoords);
+    // 조회한 경로 자동 저장 (저장 버튼을 누르지 않아도 기록이 남도록)
+    saveRoute({ auto: true });
   } catch (err) {
     toast('경로 계산 실패: ' + err.message, 4000);
   } finally {
@@ -2359,10 +2302,18 @@ document.getElementById('segments-body').addEventListener('click', e => {
 
 
 // ============================================================
-// SAVED ROUTES (최대 3건)
+// SAVED ROUTES (경로 계산 성공 시 자동 저장, 최근 순 최대 MAX_SAVED_ROUTES건)
 // ============================================================
-function saveRoute() {
-  if (!S.segments.length) { toast('먼저 경로를 계산해주세요'); return; }
+const MAX_SAVED_ROUTES = 10;
+
+// 동일 경로 판별용 키 (경유지 주소 순서 + 사무실 고정 여부/주소)
+function getRouteSignature(r) {
+  const wps = (r.waypoints || []).filter(w => w.address).map(w => w.address.trim()).join('|');
+  return `${r.fixOffice ? 1 : 0}::${r.fixOffice ? (r.officeAddr || '') : ''}::${wps}`;
+}
+
+function saveRoute({ auto = false } = {}) {
+  if (!S.segments.length) { if (!auto) toast('먼저 경로를 계산해주세요'); return; }
 
   // 전체 경로 라벨 생성 (출발지 → 경유지1 → 경유지2 → ... → 도착지)
   const stops = [S.segments[0]?.from];
@@ -2386,12 +2337,19 @@ function saveRoute() {
     officeY: S.settings.officeY
   };
 
+  // 같은 경로가 이미 있으면 제거 후 맨 위로 (최신 결과로 갱신)
+  const sig = getRouteSignature(record);
+  const existed = S.savedRoutes.some(r => getRouteSignature(r) === sig);
+  S.savedRoutes = S.savedRoutes.filter(r => getRouteSignature(r) !== sig);
   S.savedRoutes.unshift(record);
-  // 최대 3건 유지
-  if (S.savedRoutes.length > 3) S.savedRoutes = S.savedRoutes.slice(0, 3);
+  if (S.savedRoutes.length > MAX_SAVED_ROUTES) S.savedRoutes = S.savedRoutes.slice(0, MAX_SAVED_ROUTES);
   save('drvlog_saved_routes', S.savedRoutes);
   renderSavedRoutes();
-  toast('경로가 저장되었습니다');
+
+  const status = document.getElementById('route-autosave-status');
+  if (status) status.textContent = `✓ 자동 저장됨 · ${record.date}`;
+  if (!auto) toast('경로가 저장되었습니다');
+  else if (!existed) toast('조회한 경로가 자동 저장되었습니다', 1800);
 }
 
 function renderSavedRoutes() {
@@ -2405,7 +2363,7 @@ function renderSavedRoutes() {
   }
 
   section.style.display = 'block';
-  countEl.textContent = `${S.savedRoutes.length}/3`;
+  countEl.textContent = `${S.savedRoutes.length}/${MAX_SAVED_ROUTES}`;
   list.innerHTML = '';
 
   S.savedRoutes.forEach((route, idx) => {
@@ -2537,47 +2495,81 @@ function updateFixedStops() {
   }
 }
 
+// ─── 기본 지역 필터 ───
+// 카카오 응답의 시/도명은 '서울', '경기', '강원특별자치도', '전북특별자치도',
+// '전남광주통합특별시', '세종특별자치시' 등 약칭/정식명이 섞여 있어 별칭으로 비교한다.
+const REGION_ALIASES = {
+  서울: ['서울'], 경기: ['경기'], 인천: ['인천'], 부산: ['부산'], 대구: ['대구'],
+  대전: ['대전'], 울산: ['울산'], 세종: ['세종'], 강원: ['강원'], 제주: ['제주'],
+  광주: ['광주', '전남광주'],
+  충북: ['충북', '충청북도'], 충남: ['충남', '충청남도'],
+  전북: ['전북', '전라북도'], 전남: ['전남', '전라남도'],
+  경북: ['경북', '경상북도'], 경남: ['경남', '경상남도'],
+};
+// 입력값이 이미 시/도로 시작하면 지역 접두어를 붙이지 않음
+const SIDO_PREFIX_RE = /^(서울|경기|인천|부산|대구|대전|울산|세종|강원|제주|광주|충북|충남|충청|전북|전남|전라|경북|경남|경상)/u;
+
+function regionMatches(sidoName, preferRegion) {
+  if (!preferRegion) return true;
+  const name = (sidoName || '').trim();
+  const aliases = REGION_ALIASES[preferRegion] || [preferRegion];
+  return aliases.some(a => name.startsWith(a));
+}
+
+function docSido(d) {
+  return d.address?.region_1depth_name
+    || d.road_address?.region_1depth_name
+    || (d.address_name || '').split(' ')[0]
+    || '';
+}
+
+async function kakaoLocalSearch(type, query, restKey, size) {
+  const resp = await fetch(
+    `https://dapi.kakao.com/v2/local/search/${type}.json?size=${size}&query=${encodeURIComponent(query)}`,
+    { headers: { Authorization: `KakaoAK ${restKey}` } }
+  );
+  if (!resp.ok) throw new Error(`Kakao ${type} ${resp.status}`);
+  const json = await resp.json();
+  return json.documents || [];
+}
+
+// 결과 목록에서 선호 지역 결과를 우선 선택 (없으면 첫 결과)
+function pickByRegion(docs, preferRegion) {
+  if (!docs.length) return null;
+  const hit = preferRegion ? docs.find(d => regionMatches(docSido(d), preferRegion)) : null;
+  const d = hit || docs[0];
+  return { x: d.x, y: d.y };
+}
+
 async function geocodeByRest(address, preferRegion) {
   const restKey = S.settings.restKey || KAKAO_REST_KEY;
-  if (!restKey) return null;
+  if (!restKey || !address) return null;
+  const query = address.trim();
+  // 시/도가 없는 주소(예: '중앙동 1')에만 지역명을 붙여 먼저 검색
+  const scopedQuery = preferRegion && !SIDO_PREFIX_RE.test(query) ? `${preferRegion} ${query}` : '';
 
-  // 1순위: 주소로 검색 (address.json)
+  // 1순위: 주소 검색 (address.json)
+  //  - 지역 접두어 검색 → 결과가 실제로 선호 지역일 때만 채택
+  //  - 실패 시 원래 주소로 최대 30건 받아 선호 지역 우선 선택
   try {
-    const resp = await fetch(
-      `https://dapi.kakao.com/v2/local/search/address.json?query=${encodeURIComponent(address)}`,
-      { headers: { Authorization: `KakaoAK ${restKey}` } }
-    );
-    const json = await resp.json();
-    if (json.documents?.length) {
-      // 기본 지역 필터가 설정되어 있으면 해당 지역 결과 우선 선택
-      if (preferRegion && json.documents.length > 1) {
-        const match = json.documents.find(d => {
-          const r1 = d.address?.region_1depth_name || d.road_address?.region_1depth_name || '';
-          return r1.startsWith(preferRegion);
-        });
-        if (match) return { x: match.x, y: match.y };
-      }
-      return { x: json.documents[0].x, y: json.documents[0].y };
+    if (scopedQuery) {
+      const docs = await kakaoLocalSearch('address', scopedQuery, restKey, 30);
+      const hit = docs.find(d => regionMatches(docSido(d), preferRegion));
+      if (hit) return { x: hit.x, y: hit.y };
     }
+    const picked = pickByRegion(await kakaoLocalSearch('address', query, restKey, 30), preferRegion);
+    if (picked) return picked;
   } catch (e) { console.error('Address geocoding failed:', e); }
 
-  // 2순위: 검색결과가 없다면 장소명(키워드)으로 검색 (keyword.json)
+  // 2순위: 장소명(키워드) 검색 (keyword.json, 최대 15건)
   try {
-    const resp2 = await fetch(
-      `https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent(address)}`,
-      { headers: { Authorization: `KakaoAK ${restKey}` } }
-    );
-    const json2 = await resp2.json();
-    if (json2.documents?.length) {
-      // keyword.json 응답에서도 지역 우선 선택
-      if (preferRegion && json2.documents.length > 1) {
-        const match = json2.documents.find(d =>
-          (d.address_name || '').startsWith(preferRegion)
-        );
-        if (match) return { x: match.x, y: match.y };
-      }
-      return { x: json2.documents[0].x, y: json2.documents[0].y };
+    if (scopedQuery) {
+      const docs = await kakaoLocalSearch('keyword', scopedQuery, restKey, 15);
+      const hit = docs.find(d => regionMatches(docSido(d), preferRegion));
+      if (hit) return { x: hit.x, y: hit.y };
     }
+    const picked = pickByRegion(await kakaoLocalSearch('keyword', query, restKey, 15), preferRegion);
+    if (picked) return picked;
   } catch (e) { console.error('Keyword geocoding failed:', e); }
 
   return null;
@@ -2653,7 +2645,6 @@ document.getElementById('btn-reset').addEventListener('click', () => {
   if (confirm('경유지를 초기화하시겠습니까?')) resetWaypoints();
 });
 document.getElementById('btn-calc').addEventListener('click', calcRoute);
-document.getElementById('btn-save-route').addEventListener('click', saveRoute);
 document.getElementById('btn-reset-settings').addEventListener('click', () => {
   if (confirm('모든 설정을 초기화하시겠습니까? (사무실 주소 및 기본 지역 필터 등)')) {
     localStorage.removeItem('drvlog_settings');

@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1.0">
   <title>차도리 - 차량 운행 도우미 리포트</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.css">
-  <link rel="stylesheet" href="style.css?v=20261202-rvmarker">
+  <link rel="stylesheet" href="style.css?v=20261202-autosave">
 </head>
 
 <body>
@@ -144,7 +144,7 @@
           </table>
           <div id="toll-info" class="toll-info" style="display:none"></div>
           <div class="route-save-actions">
-            <button class="btn-save-route" id="btn-save-route"><span class="ui-icon icon-save" aria-hidden="true"></span> 경로 저장</button>
+            <span class="route-autosave-status" id="route-autosave-status">✓ 조회한 경로는 자동 저장됩니다</span>
           </div>
         </div>
       </div>
@@ -200,7 +200,7 @@
 
         <div class="setting-section">
           <div class="setting-title">기본 지역 필터</div>
-          <div class="setting-desc">주소 검색 시 기본으로 적용할 지역을 선택하세요. 동일한 지번이 여러 지역에 있을 때 유용합니다.</div>
+          <div class="setting-desc">주소를 직접 입력하거나 이미지로 입력할 때, 시·도 없이 적은 주소(예: <strong>중앙동 1</strong>)가 여러 지역에 있으면 선택한 지역의 결과를 우선 사용합니다. 시·도를 함께 적었거나 팝업 검색에서 직접 고른 주소는 그대로 사용합니다.</div>
           <select id="set-default-region" class="setting-input">
             <option value="">전국</option>
             <option value="서울">서울</option>
@@ -238,20 +238,6 @@
         <button class="modal-close" data-close="modal-postcode">✕</button>
       </div>
       <div id="postcode-wrap"></div>
-    </div>
-  </div>
-
-  <!-- ====== MODAL: 동일 지번 중복 선택 ====== -->
-  <div class="modal-backdrop" id="modal-ambig">
-    <div class="modal modal-sm">
-      <div class="modal-header">
-        <h2><span class="ui-icon icon-help" aria-hidden="true"></span> 주소 확인</h2>
-        <button class="modal-close" data-close="modal-ambig">✕</button>
-      </div>
-      <div class="modal-body">
-        <p class="ambig-desc">동일한 주소가 여러 지역에 있습니다.<br>정확한 지역을 선택해 주세요.</p>
-        <ul id="ambig-list" class="ambig-list"></ul>
-      </div>
     </div>
   </div>
 
@@ -308,19 +294,35 @@
       </div>
       <div class="modal-body" style="line-height: 1.6;">
         <div style="margin-bottom: 16px;">
-          <h3 style="font-size: 15px; color: var(--navy); margin-bottom: 8px;">1. 사무실 주소 설정</h3>
-          <p style="font-size: 13.5px;">상단 <strong>설정</strong>에서 사무실 주소를 검색해 선택하세요. 출발·도착지를 사무실로 고정하면 왕복 운행 리포트를 빠르게 만들 수 있습니다.</p>
+          <h3 style="font-size: 15px; color: var(--navy); margin-bottom: 8px;">1. 처음 설정</h3>
+          <p style="font-size: 13.5px;">상단 <strong>설정</strong>에서 사무실 주소를 검색해 선택하세요. <strong>출발·도착지 사무실로 자동 고정</strong>을 켜면 사무실 → 방문지 → 사무실 왕복 경로로 계산되고, 끄면 첫 경유지가 출발지·마지막 경유지가 도착지가 됩니다(경유지 2개 이상 필요). <strong>상단 날씨</strong>를 켜면 사무실 위치의 날씨가 헤더에 표시됩니다.</p>
         </div>
         <div style="margin-bottom: 16px;">
           <h3 style="font-size: 15px; color: var(--navy); margin-bottom: 8px;">2. 경로 입력</h3>
-          <p style="font-size: 13.5px;">방문지를 직접 입력하거나 <strong>이미지로 주소 입력</strong>을 눌러 캡처 이미지를 붙여넣으세요. Windows는 <strong>Win+Shift+S</strong> 또는 <strong>캡처 도구</strong>를 사용한 뒤 <strong>Ctrl+V</strong>, Mac은 <strong>Control+Command+Shift+4</strong> 또는 <strong>Command+Shift+5</strong>를 사용한 뒤 <strong>⌘V</strong>로 붙여넣으면 됩니다.</p>
+          <p style="font-size: 13.5px;">방문지 칸에 도로명주소·지번주소·장소명을 직접 입력하면 자동으로 좌표를 찾습니다. 찾지 못한 칸은 빨간색으로 표시되니 오른쪽 <strong>검색</strong> 버튼(팝업 주소 검색)으로 정확한 주소를 골라주세요. <strong>＋ 추가</strong>로 경유지를 늘리고, 각 칸의 <strong>복사</strong> 버튼으로 주소를 복사할 수 있습니다.</p>
         </div>
         <div style="margin-bottom: 16px;">
-          <h3 style="font-size: 15px; color: var(--navy); margin-bottom: 8px;">3. 순서 조정 및 계산</h3>
-          <p style="font-size: 13.5px;">경유지 오른쪽 핸들을 드래그해 방문 순서를 바꾸고 <strong>경로 계산</strong>을 누르세요. 계산 결과는 우측 패널에 구간별 거리와 소요시간으로 표시됩니다.</p>
+          <h3 style="font-size: 15px; color: var(--navy); margin-bottom: 8px;">3. 이미지로 주소 입력</h3>
+          <p style="font-size: 13.5px;"><strong>이미지로 주소 입력</strong>을 누른 뒤 캡처 이미지를 붙여넣으면 주소를 자동 인식합니다. Windows는 <strong>Win+Shift+S</strong>(또는 캡처 도구) 후 <strong>Ctrl+V</strong>, Mac은 <strong>Control+Command+Shift+4</strong>(또는 Command+Shift+5) 후 <strong>⌘V</strong>. 인식된 후보는 적용 전에 직접 수정할 수 있습니다.</p>
+        </div>
+        <div style="margin-bottom: 16px;">
+          <h3 style="font-size: 15px; color: var(--navy); margin-bottom: 8px;">4. 기본 지역 필터</h3>
+          <p style="font-size: 13.5px;">설정에서 지역을 고르면, 시·도 없이 입력한 주소(예: <strong>중앙동 1</strong>, <strong>송정동 100</strong>)가 여러 지역에 있을 때 그 지역의 결과를 우선 사용합니다. 시·도를 함께 적거나 팝업 검색으로 고른 주소는 입력한 그대로 사용됩니다.</p>
+        </div>
+        <div style="margin-bottom: 16px;">
+          <h3 style="font-size: 15px; color: var(--navy); margin-bottom: 8px;">5. 순서 조정 및 경로 계산</h3>
+          <p style="font-size: 13.5px;">경유지 오른쪽 핸들을 드래그해 방문 순서를 바꾸고 <strong>경로 계산</strong>을 누르세요. 우측 패널에 구간별 거리·소요시간·합계와 <strong>통행료</strong>(경유 고속도로·유료도로)가 표시되며, 구간의 <strong>복사</strong> 버튼으로 도착지명을 복사할 수 있습니다.</p>
+        </div>
+        <div style="margin-bottom: 16px;">
+          <h3 style="font-size: 15px; color: var(--navy); margin-bottom: 8px;">6. 자동 저장된 경로</h3>
+          <p style="font-size: 13.5px;">경로를 계산하면 <strong>자동으로 저장</strong>됩니다(별도 저장 버튼 없음). 우측 상단 <strong>저장된 경로</strong>에 최근 순으로 최대 10건이 보관되고, 같은 경로를 다시 계산하면 중복 없이 맨 위로 갱신됩니다. 항목을 누르면 다시 불러와 계산하고, ✕로 삭제합니다. (이 브라우저에만 저장됩니다)</p>
+        </div>
+        <div style="margin-bottom: 16px;">
+          <h3 style="font-size: 15px; color: var(--navy); margin-bottom: 8px;">7. 로드뷰</h3>
+          <p style="font-size: 13.5px;">지도 왼쪽 아래 <strong>🚶 로드뷰</strong>를 켜고 파란 도로 선을 클릭하면 위쪽에 로드뷰가 열립니다. 로드뷰의 화살표로 이동하거나 화면을 돌리면 아래 지도에 <strong>현재 위치(파란 점)와 보는 방향(부채꼴)</strong>이 함께 표시되고, 로드뷰 왼쪽 위에 방위(예: 북동 45°)가 나타납니다. 지도 오른쪽 위에서 <strong>지도/스카이뷰</strong>를 전환할 수 있습니다.</p>
         </div>
         <div style="background: var(--teal-light); padding: 10px; border-radius: 8px; font-size: 12.5px; color: var(--teal);">
-          <strong>팁:</strong> 도로명주소, 지번주소, 장소명 모두 입력할 수 있고 OCR 후보는 적용 전에 직접 수정할 수 있습니다.
+          <strong>팁:</strong> 화면이 예전 그대로라면 <strong>⌘+Shift+R</strong>(Windows: Ctrl+Shift+R)로 새로고침하세요. 경로·설정은 이 브라우저에 저장되므로 다른 PC나 브라우저에서는 보이지 않습니다.
         </div>
       </div>
       <div class="modal-footer">
@@ -329,7 +331,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=20261202-rvmarker"></script>
+  <script src="app.js?v=20261202-autosave"></script>
 </body>
 
 </html>

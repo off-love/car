@@ -2309,6 +2309,16 @@ table td {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  /* 자동 저장으로 목록이 길어지므로 약 3.5건 높이에서 스크롤 */
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.route-autosave-status {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--teal);
 }
 
 .saved-route-item {
